@@ -1,0 +1,6 @@
+# kubeconfig de laborator: certificate și chei de admin
+.kube/
+# stare locală (progres, loguri de setup) și fișierele de output ale scenariilor
+.state/
+work/
+.DS_Store
