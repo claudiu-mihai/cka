@@ -1,1 +1,46 @@
-cka
+# Laborator CKA (Kubernetes v1.35)
+
+Scenarii în stilul examenului, cu verificare automată, indicii și soluții explicate.
+
+## Pornire
+```bash
+cd ~/devbox/cka
+./cluster/up.sh          # o dată: mașina podman "cka" + cluster kind (1 cp + 2 workeri) + Calico, metrics-server, Gateway API
+source env.sh            # în fiecare terminal: KUBECONFIG izolat, alias k, $do, completare
+cka list
+```
+
+## Cum exersezi
+```bash
+cka start 01             # pregătește scenariul și afișează enunțul (prefixul ajunge)
+#   ... rezolvi cu k / cka ssh <nod> ...
+cka check 01             # PASS/FAIL pe criterii
+cka hint 01              # indiciu
+cka solution 01          # soluția explicată + capcane
+cka reset 01             # curăță (start-ul următor curăță oricum scenariul anterior)
+cka exam                 # mock exam: 16 sarcini aleatoare, 120 min, prag 66%
+cka exam check           # notare ponderată
+```
+
+Fișierele de output cerute în enunțuri se scriu în `~/devbox/cka/work/<scenariu>/`.
+
+În `cka exam` apare cel mult un scenariu care strică tot clusterul (apiserver, scheduler, controller-manager
+sau kube-proxy). Dacă primești unul, rezolvă-l primul, altfel celelalte sarcini par stricate și ele.
+
+## kubeadm (VM-uri reale)
+Scenariile 25 (init + join) și 26 (upgrade 1.34 → 1.35) rulează pe 2 VM-uri Ubuntu (lima):
+```bash
+./vm/up.sh               # o dată (~5 min): cka-cp + cka-w1 cu containerd + kubeadm v1.34
+cka start 25             # sau 26
+cka ssh cka-cp
+./vm/down.sh             # oprește VM-urile când nu le folosești (--delete le șterge)
+```
+
+## Oprire / resurse
+- `./cluster/down.sh --stop` — șterge clusterul kind și oprește mașina podman `cka` (6 GB RAM eliberați).
+- Mașina podman default (`podman-machine-default`) nu e atinsă.
+
+## Fișiere
+- `docs/tips.md` — trucuri de examen, path-uri, comenzi de memorat
+- `docs/design.md`, `docs/plan.md` — designul laboratorului
+- `scenarios/NN-*/` — `task.md`, `setup.sh`, `check.sh` (read-only), `hint.md`, `solution.md`, `reset.sh`

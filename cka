@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+# cka — CLI pentru laboratorul CKA.  Rulează `cka help`.
+set -uo pipefail
+LAB_DIR="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
+export LAB_DIR
+source "$LAB_DIR/env.sh"
+SC_DIR="$LAB_DIR/scenarios"
+STATE="$LAB_DIR/.state"; mkdir -p "$STATE"
+
+B=$'\033[1m'; G=$'\033[32m'; R=$'\033[31m'; Y=$'\033[33m'; C=$'\033[36m'; D=$'\033[2m'; N=$'\033[0m'
+
+die() { echo "${R}$*${N}" >&2; exit 1; }
+
+usage() {
+  cat <<EOF
+${B}cka${N} — laborator CKA (Kubernetes $K8S_VERSION)
+
+  cka list                    scenariile, pe domenii, cu status
+  cka start <id>              reset + pregătește scenariul, afișează enunțul, pornește cronometrul
+  cka task <id>               reafișează enunțul
+  cka check <id>              verifică soluția (PASS/FAIL pe criterii)
+  cka hint <id>               un indiciu
+  cka solution <id>           soluția explicată
+  cka reset <id>              curăță scenariul (repară nodurile dacă a fost stricat ceva)
+  cka ssh <node>              shell root pe nod (kind: cka-control-plane, cka-worker, cka-worker2 · VM: cka-cp, cka-w1)
+  cka exam [n]                mock exam: n sarcini aleatoare (implicit 16), 120 min
+  cka exam check              notează mock exam-ul
+  cka status                  starea clusterului
+
+  <id> poate fi un prefix: "cka start 06" = 06-etcd-backup-restore
+EOF
+}
+
+resolve() {
+  local q="$1" m
+  [ -d "$SC_DIR/$q" ] && { echo "$q"; return; }
+  m=$(cd "$SC_DIR" && ls -d "$q"* 2>/dev/null | head -2)
+  [ -z "$m" ] && die "Scenariul '$q' nu există. Vezi: cka list"
+  [ "$(echo "$m" | wc -l)" -gt 1 ] && die "Prefix ambiguu '$q': $(echo $m)"
+  echo "$m"
+}
+
+meta() { sed -n '2p' "$SC_DIR/$1/task.md" | sed 's/^> *//'; }
+title() { sed -n '1p' "$SC_DIR/$1/task.md" | sed 's/^# *//'; }
+
+need_cluster() {
+  [ -n "${1:-}" ] && [ -f "$SC_DIR/$1/.no-api-check" ] && [ "${2:-}" = check ] && return 0
+  if [ -n "${1:-}" ] && grep -q 'Cluster: cka-vm' "$SC_DIR/$1/task.md"; then
+    for vm in cka-cp cka-w1; do
+      limactl list "$vm" --format '{{.Status}}' 2>/dev/null | grep -q Running || die "Scenariul cere VM-urile lima. Rulează: ./vm/up.sh"
+    done
+    return
+  fi
+  kubectl --context kind-cka get --raw /readyz >/dev/null 2>&1 \
+    || die "Clusterul kind-cka nu răspunde. Rulează: ./cluster/up.sh   (sau: podman machine start cka)"
+}
+
+show_task() {
+  echo
+  echo "${B}${C}━━━ $(title "$1") ━━━${N}"
+  echo "${D}$(meta "$1")${N}"
+  echo
+  sed -n '3,$p' "$SC_DIR/$1/task.md"
+  echo
+}
+
+run_script() { # scenario script
+  local f="$SC_DIR/$1/$2"
+  [ -f "$f" ] || return 0
+  ( cd "$SC_DIR/$1" && SCENARIO="$1" bash "$f" )
+}
+
+cmd_list() {
+  local last="" id dom st
+  printf "${B}%-32s %-48s %s${N}\n" "ID" "TITLU" "STATUS"
+  for d in "$SC_DIR"/*/; do
+    id=$(basename "$d"); [ -f "$d/task.md" ] || continue
+    dom=$(meta "$id" | sed 's/Domain: *//; s/ *·.*//')
+    [ "$dom" != "$last" ] && { echo "${Y}── $dom${N}"; last="$dom"; }
+    st=""
+    [ -f "$STATE/$id.started" ] && st="${Y}în lucru${N}"
+    [ -f "$STATE/$id.passed" ] && st="${G}✔ $(cat "$STATE/$id.passed")${N}"
+    printf "%-32s %-48s %s\n" "$id" "$(title "$id" | cut -c1-48)" "$st"
+  done
+}
+
+# curăță scenariile rămase active (setup aplicat, fără reset), ca să nu interfereze
+reset_active() {
+  local f other
+  for f in "$STATE"/*.active; do
+    [ -e "$f" ] || continue
+    other=$(basename "$f" .active)
+    [ "$other" = "${1:-}" ] && continue
+    echo "${D}Curăț scenariul rămas activ: $other${N}"
+    run_script "$other" reset.sh >/dev/null 2>&1; rm -f "$f"
+  done
+}
+
+cmd_start() {
+  local id; id=$(resolve "$1"); need_cluster "$id"
+  reset_active "$id"
+  echo "${D}Pregătesc scenariul $id ...${N}"
+  run_script "$id" reset.sh >/dev/null 2>&1
+  touch "$STATE/$id.active"
+  run_script "$id" setup.sh >"$STATE/$id.setup.log" 2>&1 \
+    || { tail -20 "$STATE/$id.setup.log"; die "Setup eșuat (log: .state/$id.setup.log)"; }
+  date +%s >"$STATE/$id.started"; rm -f "$STATE/$id.passed"
+  show_task "$id"
+  echo "${D}Când ai terminat: cka check $id   ·   blocat: cka hint $id${N}"
+}
+
+cmd_check() {
+  local id rc out; id=$(resolve "$1"); need_cluster "$id" check
+  [ -f "$STATE/$id.started" ] || echo "${Y}Atenție: scenariul nu a fost pornit cu 'cka start $id'.${N}"
+  echo "${B}Verific $id${N}"
+  out=$(run_script "$id" check.sh 2>&1); rc=$?
+  echo "$out" | grep -v '^__SCORE__'
+  if [ $rc -eq 0 ]; then
+    local t=""; [ -f "$STATE/$id.started" ] && t="$(( ($(date +%s) - $(cat "$STATE/$id.started")) / 60 )) min"
+    echo "${G}${B}PASS${N} ${t:+în $t}"; echo "${t:-ok}" >"$STATE/$id.passed"
+  else
+    echo "${R}${B}FAIL${N} — mai încearcă, sau: cka hint $id"
+  fi
+  return $rc
+}
+
+cmd_ssh() {
+  local n="${1:-cka-control-plane}"
+  case "$n" in cka-cp|cka-w1) exec limactl shell --workdir / "$n" sudo -i ;; esac
+  podman exec -it "$n" bash -c 'cd /root; export PS1="root@'"$n"':\w# "; exec bash --norc' \
+    || die "Nod necunoscut: $n (kind: cka-control-plane, cka-worker, cka-worker2 · VM: cka-cp, cka-w1)"
+}
+
+cmd_exam() {
+  if [ "${1:-}" = "check" ]; then
+    [ -f "$STATE/exam.list" ] || die "Nu ai un exam pornit. cka exam"
+    local tot=0 got=0 id line p t mins
+    mins=$(( ($(date +%s) - $(cat "$STATE/exam.started")) / 60 ))
+    echo "${B}Notare mock exam${N} (timp: $mins min din 120)"
+    while read -r id; do
+      line=$(run_script "$id" check.sh 2>/dev/null | grep '^__SCORE__')
+      p=$(echo "$line" | awk '{print $2}'); t=$(echo "$line" | awk '{print $3}')
+      p=${p:-0}; t=${t:-1}
+      w=$(meta "$id" | grep -o 'Weight: *[0-9]*' | grep -o '[0-9]*'); w=${w:-5}
+      got=$(( got + w * p * 100 / t )); tot=$(( tot + w * 100 ))
+      if [ "$p" = "$t" ]; then mark="${G}✔${N}"; else mark="${R}✘${N}"; fi
+      printf "  %s %-32s %s/%s criterii  (pondere %s%%)\n" "$mark" "$id" "$p" "$t" "$w"
+    done <"$STATE/exam.list"
+    local pct=$(( got / (tot / 100) ))
+    echo
+    if [ $pct -ge 66 ]; then echo "${G}${B}Scor: $pct% — TRECUT${N} (prag 66%)"; else echo "${R}${B}Scor: $pct% — PICAT${N} (prag 66%)"; fi
+    echo "${D}Pentru fiecare ✘: cka solution <id>${N}"
+    return
+  fi
+  local n="${1:-16}" id i=0 g groups=" " picked=() first=() last=()
+  need_cluster ""
+  echo "${D}Curăț toate scenariile ...${N}"
+  for id in $(ls "$SC_DIR"); do run_script "$id" reset.sh >/dev/null 2>&1; done
+  rm -f "$STATE"/*.active
+  # alegere aleatoare: fără VM, fără .exam-skip, max. un scenariu per .exam-group
+  for id in $(ls "$SC_DIR" | awk 'BEGIN{srand()} {print rand() "\t" $0}' | sort | cut -f2); do
+    [ ${#picked[@]} -ge "$n" ] && break
+    grep -q 'Cluster: cka-vm' "$SC_DIR/$id/task.md" && continue
+    [ -f "$SC_DIR/$id/.exam-skip" ] && continue
+    if [ -f "$SC_DIR/$id/.exam-group" ]; then
+      g=$(cat "$SC_DIR/$id/.exam-group"); [[ "$groups" == *" $g "* ]] && continue; groups+="$g "
+    fi
+    picked+=("$id")
+  done
+  # scenariile care opresc API server-ul (.exam-last) se pregătesc ultimele
+  for id in $(printf '%s\n' "${picked[@]}" | sort); do
+    if [ -f "$SC_DIR/$id/.exam-last" ]; then last+=("$id"); else first+=("$id"); fi
+  done
+  printf '%s\n' "${first[@]}" "${last[@]}" | grep . >"$STATE/exam.list"
+  echo "${B}Mock exam: $(wc -l <"$STATE/exam.list" | tr -d ' ') sarcini, 120 minute, prag 66%${N}"
+  : >"$STATE/exam.md"
+  while read -r id; do
+    i=$((i+1)); printf "  pregătesc %-32s\r" "$id"
+    run_script "$id" setup.sh >"$STATE/$id.setup.log" 2>&1 || echo "${R}setup eșuat: $id (vezi .state/$id.setup.log)${N}"
+    touch "$STATE/$id.active"
+    { echo "## Question $i — $(title "$id")  [$id]"; echo "_$(meta "$id")_"; sed -n '3,$p' "$SC_DIR/$id/task.md"; echo; echo "---"; } >>"$STATE/exam.md"
+  done <"$STATE/exam.list"
+  date +%s >"$STATE/exam.started"
+  echo; echo "Enunțurile: ${B}$STATE/exam.md${N}   (less .state/exam.md)"
+  echo "Cronometrul a pornit. La final: ${B}cka exam check${N}"
+}
+
+cmd_status() {
+  echo "${B}podman machine 'cka':${N} $(podman machine inspect cka --format '{{.State}}' 2>/dev/null || echo lipsă)"
+  kubectl get nodes 2>/dev/null || echo "${R}clusterul kind-cka nu răspunde${N}"
+  kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Succeeded 2>/dev/null | sed '1s/^/Pods cu probleme:\n/'
+}
+
+case "${1:-help}" in
+  list|ls)   cmd_list ;;
+  start)     [ $# -ge 2 ] || die "cka start <id>"; cmd_start "$2" ;;
+  task)      [ $# -ge 2 ] || die "cka task <id>"; show_task "$(resolve "$2")" ;;
+  check)     [ $# -ge 2 ] || die "cka check <id>"; cmd_check "$2" ;;
+  hint)      [ $# -ge 2 ] || die "cka hint <id>"; id=$(resolve "$2"); cat "$SC_DIR/$id/hint.md" ;;
+  solution)  [ $# -ge 2 ] || die "cka solution <id>"; id=$(resolve "$2"); cat "$SC_DIR/$id/solution.md" ;;
+  reset)     [ $# -ge 2 ] || die "cka reset <id>"; id=$(resolve "$2"); run_script "$id" reset.sh; rm -f "$STATE/$id.started" "$STATE/$id.active"; echo "Reset $id ok" ;;
+  ssh)       cmd_ssh "${2:-}" ;;
+  exam)      cmd_exam "${2:-}" ;;
+  status)    cmd_status ;;
+  help|-h|--help) usage ;;
+  *) usage; exit 1 ;;
+esac

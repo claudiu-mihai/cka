@@ -1,0 +1,12 @@
+replicaCount: 1
+image:
+  repository: nginx
+  tag: 1.26-alpine
+service:
+  type: ClusterIP
+  port: 80
+  nodePort: ""
+resources:
+  requests:
+    cpu: 20m
+    memory: 32Mi
