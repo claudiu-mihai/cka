@@ -1,0 +1,399 @@
+<title>Arhitectura clusterului CKA</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: schema mare cu nodurile pe verticală (plan de control sus, workeri jos), panou de detalii lângă ea.
+   Culoarea codifică rolul: albastru = plan de control, chihlimbar = date, verde = agent de nod, roz = rețea. */
+:root {
+  --bg: #f3f6f7; --fg: #13222b; --muted: #566872; --line: #9db0bb; --card: #ffffff;
+  --cp: #dce8f7; --cp-s: #3a6fb0;
+  --data: #f7e8c4; --data-s: #b57f0c;
+  --node: #dff0d9; --node-s: #4f8a2c;
+  --net: #f7dde7; --net-s: #b0426a;
+  --hot: #e0491f; --accent: #0b6d8e;
+  --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --head: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f171c; --fg: #e6edf1; --muted: #93a5b0; --line: #4a5e6a; --card: #17232a;
+    --cp: #1e3248; --cp-s: #7fb0e6;
+    --data: #3a2f12; --data-s: #e0b04a;
+    --node: #1c3324; --node-s: #7fc08f;
+    --net: #3d1f2c; --net-s: #ee8fb0;
+    --hot: #ff8a63; --accent: #5cc1de;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f171c; --fg: #e6edf1; --muted: #93a5b0; --line: #4a5e6a; --card: #17232a;
+  --cp: #1e3248; --cp-s: #7fb0e6;
+  --data: #3a2f12; --data-s: #e0b04a;
+  --node: #1c3324; --node-s: #7fc08f;
+  --net: #3d1f2c; --net-s: #ee8fb0;
+  --hot: #ff8a63; --accent: #5cc1de;
+  color-scheme: dark;
+}
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans);
+  padding-block: 28px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1480px; margin: 0 auto; display: grid; gap: 18px; }
+h1 { font: 700 28px/1.15 var(--head); margin: 0 0 6px; text-wrap: balance; }
+.lead { margin: 0; color: var(--muted); max-width: 68ch; }
+code { font: 500 0.88em var(--mono); background: color-mix(in srgb, var(--line) 25%, transparent); padding: 1px 5px; border-radius: 4px; }
+
+.bar { display: grid; gap: 8px; }
+.bar-title { font: 500 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  font: 500 13px var(--sans); color: var(--fg); background: var(--card);
+  border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer;
+}
+.chip b { font: 500 12px var(--mono); color: var(--muted); margin-right: 6px; }
+.chip:hover { border-color: var(--hot); }
+.chip[aria-pressed="true"] { background: var(--hot); border-color: var(--hot); color: var(--bg); }
+.chip[aria-pressed="true"] b { color: var(--bg); }
+.chip:focus-visible, .c:focus-visible { outline: none; }
+.chip:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 55%, transparent); }
+.scline { min-height: 1.55em; margin: 0; color: var(--muted); font-size: 14px; }
+
+.main { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1180px) { .main { grid-template-columns: minmax(0, 1fr) 360px; } .panel { position: sticky; top: 16px; } }
+
+figure { margin: 0; }
+.fig { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 880px; height: auto; color: var(--muted); }
+figcaption { margin-top: 10px; color: var(--muted); font-size: 14px; max-width: 90ch; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; border: 2px solid; }
+
+/* elemente SVG */
+.box { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+.dash { stroke-dasharray: 5 4; }
+.nodebox { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.region { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 4 4; }
+.strip { fill: none; stroke: var(--net-s); stroke-width: 1.2; stroke-dasharray: 2 4; }
+.k-cp { fill: var(--cp); stroke: var(--cp-s); stroke-width: 1.5; }
+.k-data { fill: var(--data); stroke: var(--data-s); stroke-width: 1.5; }
+.k-node { fill: var(--node); stroke: var(--node-s); stroke-width: 1.5; }
+.k-net { fill: var(--net); stroke: var(--net-s); stroke-width: 1.5; }
+.ln { stroke: currentColor; stroke-width: 1.5; fill: none; }
+.nm { font: 600 13px var(--sans); fill: var(--fg); }
+.sb { font: 400 11px var(--mono); fill: var(--muted); }
+.lb { font: 400 11px var(--mono); fill: var(--muted); paint-order: stroke; stroke: var(--card); stroke-width: 4px; }
+.c { cursor: pointer; transition: opacity .15s; }
+.c:hover rect { stroke-width: 2.5; }
+.c.sel rect, .c:focus-visible rect { stroke: var(--accent); stroke-width: 3.5; }
+.c.hl rect { stroke: var(--hot); stroke-width: 3.5; }
+svg.filtering .c:not(.hl) { opacity: .32; }
+@media (prefers-reduced-motion: reduce) { .c { transition: none; } }
+
+/* panou */
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+.panel h2 { font: 700 20px/1.2 var(--head); margin: 0 0 4px; }
+.panel .kind { font: 500 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; margin: 0 0 12px; }
+.panel p.role { margin: 0 0 14px; }
+.panel dl { margin: 0; display: grid; gap: 12px; }
+.panel dt { font: 500 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.panel dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag { font: 500 12px var(--mono); border: 1px solid var(--line); border-radius: 5px; padding: 2px 7px; }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Arhitectura clusterului CKA</h1>
+    <p class="lead">Clusterul din laborator, cu 3 noduri kind și Calico, plus cele două VM-uri lima pentru kubeadm. Apasă pe o componentă ca să vezi ce face, unde îi sunt fișierele și cum arată când se strică.</p>
+  </header>
+
+  <section class="bar" aria-label="Scenarii">
+    <div class="bar-title">Evidențiază un scenariu din laborator</div>
+    <div class="chips" id="chips"></div>
+    <p class="scline" id="scline" aria-live="polite"></p>
+  </section>
+
+  <div class="main">
+    <figure>
+      <div class="fig">
+        <svg id="svg" viewBox="0 0 1040 640" role="group" aria-label="Schema clusterului: kubectl vorbește doar cu kube-apiserver, care este singurul care scrie în etcd; scheduler, controller-manager și agenții de nod își citesc și scriu starea prin apiserver.">
+          <defs>
+            <marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0L8 4L0 8z" fill="currentColor"/>
+            </marker>
+          </defs>
+
+          <!-- legături -->
+          <line class="ln" x1="110" y1="172" x2="238" y2="172" marker-end="url(#a)"/>
+          <line class="ln" x1="325" y1="206" x2="325" y2="244" marker-start="url(#a)" marker-end="url(#a)"/>
+          <line class="ln" x1="412" y1="172" x2="498" y2="120" marker-start="url(#a)" marker-end="url(#a)"/>
+          <line class="ln" x1="412" y1="172" x2="498" y2="224" marker-start="url(#a)" marker-end="url(#a)"/>
+          <line class="ln" x1="412" y1="172" x2="780" y2="172" marker-start="url(#a)" marker-end="url(#a)"/>
+          <line class="ln" x1="780" y1="72" x2="780" y2="252"/>
+          <line class="ln" x1="780" y1="72" x2="798" y2="72"/>
+          <line class="ln" x1="780" y1="132" x2="798" y2="132"/>
+          <line class="ln" x1="780" y1="192" x2="798" y2="192"/>
+          <line class="ln" x1="780" y1="252" x2="798" y2="252"/>
+          <line class="ln" x1="400" y1="380" x2="400" y2="332" marker-end="url(#a)"/>
+          <line class="ln" x1="820" y1="380" x2="820" y2="332" marker-end="url(#a)"/>
+          <line class="ln" x1="400" y1="556" x2="400" y2="585" stroke-dasharray="2 4"/>
+          <line class="ln" x1="820" y1="556" x2="820" y2="585" stroke-dasharray="2 4"/>
+
+          <!-- nodul de control -->
+          <rect class="nodebox" x="200" y="20" width="820" height="310" rx="14"/>
+          <text class="nm" x="220" y="46">cka-control-plane</text>
+          <text class="sb" x="345" y="46">nod kind · container în podman machine cka · 10.89.0.x</text>
+          <rect class="region" x="220" y="62" width="540" height="252" rx="10"/>
+          <text class="sb" x="234" y="80">static pods · kubelet citește /etc/kubernetes/manifests</text>
+
+          <text class="lb" x="155" y="162" text-anchor="middle">HTTPS :6443</text>
+          <text class="lb" x="337" y="229">mTLS :2379</text>
+          <text class="lb" x="440" y="122" text-anchor="middle">watch + bind</text>
+          <text class="lb" x="450" y="242" text-anchor="middle">reconcile</text>
+          <text class="lb" x="596" y="160" text-anchor="middle">watch · report</text>
+          <text class="lb" x="596" y="188" text-anchor="middle">kubelet · kube-proxy · CNI · DNS</text>
+          <text class="lb" x="410" y="362">agenții nodului → apiserver :6443</text>
+          <text class="lb" x="830" y="362">agenții nodului → apiserver</text>
+
+          <g class="c" tabindex="0" role="button" data-k="kubectl" data-sc="">
+            <rect class="box" x="10" y="140" width="100" height="64" rx="8"/>
+            <text class="nm" x="60" y="168" text-anchor="middle">kubectl</text>
+            <text class="sb" x="60" y="186" text-anchor="middle">kubeconfig lab</text>
+          </g>
+
+          <g class="c" tabindex="0" role="button" data-k="apiserver" data-sc="02">
+            <rect class="k-cp" x="240" y="140" width="170" height="64" rx="8"/>
+            <text class="nm" x="325" y="167" text-anchor="middle">kube-apiserver</text>
+            <text class="sb" x="325" y="185" text-anchor="middle">:6443</text>
+          </g>
+          <g class="c" tabindex="0" role="button" data-k="etcd" data-sc="06">
+            <rect class="k-data" x="240" y="246" width="170" height="52" rx="8"/>
+            <text class="nm" x="325" y="269" text-anchor="middle">etcd</text>
+            <text class="sb" x="325" y="286" text-anchor="middle">:2379 · peer :2380</text>
+          </g>
+          <g class="c" tabindex="0" role="button" data-k="scheduler" data-sc="28">
+            <rect class="k-cp" x="500" y="94" width="190" height="52" rx="8"/>
+            <text class="nm" x="595" y="117" text-anchor="middle">kube-scheduler</text>
+            <text class="sb" x="595" y="134" text-anchor="middle">:10259</text>
+          </g>
+          <g class="c" tabindex="0" role="button" data-k="cm" data-sc="29">
+            <rect class="k-cp" x="500" y="198" width="190" height="52" rx="8"/>
+            <text class="nm" x="595" y="221" text-anchor="middle">kube-controller-manager</text>
+            <text class="sb" x="595" y="238" text-anchor="middle">:10257</text>
+          </g>
+
+          <g class="c" tabindex="0" role="button" data-k="kubelet" data-sc="">
+            <rect class="k-node" x="800" y="50" width="208" height="44" rx="8"/>
+            <text class="nm" x="904" y="69" text-anchor="middle">kubelet</text>
+            <text class="sb" x="904" y="85" text-anchor="middle">systemd · :10250</text>
+          </g>
+          <g class="c" tabindex="0" role="button" data-k="kproxy" data-sc="30">
+            <rect class="k-net" x="800" y="110" width="208" height="44" rx="8"/>
+            <text class="nm" x="904" y="129" text-anchor="middle">kube-proxy</text>
+            <text class="sb" x="904" y="145" text-anchor="middle">DaemonSet · iptables</text>
+          </g>
+          <g class="c" tabindex="0" role="button" data-k="calico" data-sc="13 32">
+            <rect class="k-net" x="800" y="170" width="208" height="44" rx="8"/>
+            <text class="nm" x="904" y="189" text-anchor="middle">calico-node</text>
+            <text class="sb" x="904" y="205" text-anchor="middle">CNI · NetworkPolicy</text>
+          </g>
+          <g class="c" tabindex="0" role="button" data-k="coredns" data-sc="03 32">
+            <rect class="k-net" x="800" y="230" width="208" height="44" rx="8"/>
+            <text class="nm" x="904" y="249" text-anchor="middle">CoreDNS</text>
+            <text class="sb" x="904" y="265" text-anchor="middle">Deployment · :53</text>
+          </g>
+
+          <!-- workeri (generați din JS) -->
+          <g id="workers"></g>
+
+          <!-- VM-uri lima -->
+          <g class="c" tabindex="0" role="button" data-k="lima" data-sc="25 26">
+            <rect class="box dash" x="10" y="380" width="170" height="176" rx="12"/>
+            <text class="nm" x="24" y="406">lima VMs</text>
+            <text class="sb" x="24" y="432">cka-cp · cka-w1</text>
+            <text class="sb" x="24" y="454">kubeadm init / join</text>
+            <text class="sb" x="24" y="474">upgrade 1.34 → 1.35</text>
+            <text class="sb" x="24" y="500">context: cka-vm</text>
+            <text class="sb" x="24" y="526">cluster separat</text>
+          </g>
+
+          <!-- rețeaua -->
+          <rect class="strip" x="200" y="585" width="820" height="36" rx="8"/>
+          <text class="sb" x="610" y="607" text-anchor="middle">rețeaua podurilor 192.168.0.0/16 (Calico) · Service CIDR 10.96.0.0/12 · kube-dns 10.96.0.10</text>
+        </svg>
+      </div>
+      <div class="legend" aria-hidden="true">
+        <span><i style="background:var(--cp);border-color:var(--cp-s)"></i>plan de control</span>
+        <span><i style="background:var(--data);border-color:var(--data-s)"></i>date</span>
+        <span><i style="background:var(--node);border-color:var(--node-s)"></i>agent de nod</span>
+        <span><i style="background:var(--net);border-color:var(--net-s)"></i>rețea</span>
+      </div>
+      <figcaption>Un singur lucru de reținut: totul trece prin kube-apiserver. Doar el scrie în etcd, iar scheduler-ul, controller-manager-ul, kubelet-ul și kube-proxy își citesc și își scriu starea tot prin el. Când ceva nu merge, întrebarea e care verigă din lanț s-a rupt.</figcaption>
+    </figure>
+
+    <aside class="panel" id="panel" aria-live="polite"></aside>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const ESC = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const fmt = s => ESC(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+
+const NAMES = {
+  '01': 'kubelet-worker', '02': 'apiserver-down', '03': 'coredns', '04': 'pending-pods', '05': 'service-no-endpoints',
+  '06': 'etcd-backup-restore', '11': 'drain-node', '13': 'networkpolicy', '15': 'ingress-nodeport',
+  '16': 'rollout-rollback', '19': 'sidecar', '20': 'priority-affinity', '21': 'static-pod',
+  '25': 'kubeadm-init-join', '26': 'kubeadm-upgrade', '27': 'broken-workloads', '28': 'scheduler-down',
+  '29': 'controller-manager', '30': 'kube-proxy', '31': 'kubelet-config', '32': 'netpol-dns'
+};
+
+const K = {
+  kubectl: { name: 'kubectl', kind: 'client', color: '--muted',
+    role: 'Clientul tău. Citește kubeconfig-ul și vorbește HTTPS cu kube-apiserver. Nu atinge niciodată etcd sau nodurile direct.',
+    where: '`KUBECONFIG=~/devbox/cka/.kube/config` · contexte `kind-cka` și `cka-vm`',
+    broken: 'Contextul greșit la examen înseamnă puncte pierdute: rulează `kubectl config use-context ...` de la începutul fiecărei sarcini.',
+    sc: [] },
+  apiserver: { name: 'kube-apiserver', kind: 'plan de control', color: '--cp-s',
+    role: 'Singura ușă către starea clusterului. Autentifică, autorizează (RBAC), rulează admission și scrie în etcd. Toate celelalte componente vorbesc cu el, niciuna direct cu etcd.',
+    where: '`:6443` · `/etc/kubernetes/manifests/kube-apiserver.yaml` · certificate în `/etc/kubernetes/pki`',
+    broken: '`kubectl` primește connection refused. Fără API nu ai `kubectl logs`: pe nod folosești `crictl ps -a` și `crictl logs <id>`. Greșeli tipice: `--etcd-servers` pe 2380 în loc de 2379, cale greșită la `--service-account-key-file`.',
+    sc: ['02'] },
+  etcd: { name: 'etcd', kind: 'date', color: '--data-s',
+    role: 'Baza de date a clusterului (key-value, consens Raft). Doar apiserver-ul scrie în ea.',
+    where: '`:2379` client · `:2380` peer · date în `/var/lib/etcd` · manifest `etcd.yaml`',
+    broken: 'Backup cu `etcdctl snapshot save`, restore cu `etcdutl snapshot restore`: în etcd 3.6 `snapshot restore` nu mai există în etcdctl.',
+    sc: ['06', '02'] },
+  scheduler: { name: 'kube-scheduler', kind: 'plan de control', color: '--cp-s',
+    role: 'Alege nodul pentru fiecare pod fără `nodeName` și scrie alegerea înapoi (binding). Nu pornește el podul, asta face kubelet.',
+    where: '`:10259` · static pod · `/etc/kubernetes/scheduler.conf`',
+    broken: 'Poduri Pending cu NODE `<none>` și fără evenimente. Dacă apare `0/3 nodes are available`, scheduler-ul merge și problema e la taints, resurse sau selector.',
+    sc: ['28', '04', '20'] },
+  cm: { name: 'kube-controller-manager', kind: 'plan de control', color: '--cp-s',
+    role: 'Rulează buclele de reconciliere: Deployment → ReplicaSet → Pod, EndpointSlices, ciclul de viață al nodurilor, curățarea namespace-urilor.',
+    where: '`:10257` · static pod · flagul `--controllers` · `/etc/kubernetes/controller-manager.conf`',
+    broken: 'Deployment fără ReplicaSet sau ReplicaSet cu 0 poduri, fără evenimente. Podul poate fi Running cu un controller dezactivat (`-nume` în `--controllers`).',
+    sc: ['29'] },
+  kubelet: { name: 'kubelet', kind: 'agent de nod', color: '--node-s',
+    role: 'Agentul de pe fiecare nod. Pornește podurile prin containerd, raportează starea și citește static pods din `/etc/kubernetes/manifests`. E serviciu systemd, nu pod.',
+    where: '`:10250` · `/var/lib/kubelet/config.yaml` · `/etc/kubernetes/kubelet.conf` · drop-in `10-kubeadm.conf`',
+    broken: 'Nod NotReady. `systemctl status kubelet` (`203/EXEC` înseamnă binar greșit), `journalctl -u kubelet`. După editarea unit-urilor: `systemctl daemon-reload`.',
+    sc: ['01', '31', '21', '11'] },
+  kproxy: { name: 'kube-proxy', kind: 'rețea', color: '--net-s',
+    role: 'Programează iptables/nftables pentru ClusterIP și NodePort, după Services și EndpointSlices. Nu face proxy pe date.',
+    where: 'DaemonSet în kube-system · config în ConfigMap `kube-proxy` (`config.conf` și `kubeconfig.conf`)',
+    broken: 'Service cu endpoints, dar ClusterIP nu răspunde, iar serviciile vechi merg. După modificarea ConfigMap-ului: `rollout restart ds kube-proxy`.',
+    sc: ['30', '15', '05'] },
+  calico: { name: 'calico-node', kind: 'rețea', color: '--net-s',
+    role: 'CNI: dă IP-uri podurilor (192.168.0.0/16) și aplică NetworkPolicy pe fiecare nod. Fără CNI, nodurile nu devin Ready.',
+    where: 'DaemonSet `calico-node` · podSubnet `192.168.0.0/16`',
+    broken: 'Un default-deny pe egress blochează și DNS: adaugă o politică spre kube-dns pe UDP și TCP 53.',
+    sc: ['13', '32'] },
+  coredns: { name: 'CoreDNS', kind: 'rețea', color: '--net-s',
+    role: 'DNS-ul clusterului. Service-ul `kube-dns` (10.96.0.10) trimite spre podurile CoreDNS; Corefile e în ConfigMap `coredns`.',
+    where: '`:53` UDP și TCP · Deployment în kube-system, label `k8s-app=kube-dns`',
+    broken: '`bad address` sau `nslookup` eșuează. Verifică podurile, Corefile și NetworkPolicy-urile de egress spre :53.',
+    sc: ['03', '32'] },
+  containerd: { name: 'containerd', kind: 'agent de nod', color: '--node-s',
+    role: 'Container runtime. Kubelet îi cere prin CRI să pornească containerele.',
+    where: '`/run/containerd/containerd.sock` · `crictl ps -a`, `crictl logs <id>`',
+    broken: 'Când `kubectl` nu merge, `crictl` e singurul instrument: vezi containerele static pods chiar fără API.',
+    sc: ['02', '28'] },
+  pods: { name: 'Pods', kind: 'workload', color: '--muted',
+    role: 'Workload-urile tale. Coloana STATUS spune în ce verigă s-a rupt lanțul.',
+    where: '`ImagePullBackOff` → imagine · `CreateContainerConfigError` → ConfigMap/Secret · `CrashLoopBackOff` → `logs --previous` · `Pending` → scheduler sau resurse',
+    broken: 'Începe mereu cu `kubectl describe pod` și citește secțiunea Events.',
+    sc: ['27', '04', '16', '19'] },
+  lima: { name: 'VM-uri lima', kind: 'cluster separat', color: '--muted',
+    role: 'Două VM-uri Ubuntu 24.04, separate de clusterul kind, cu kubeadm real: init, join și upgrade 1.34 → 1.35.',
+    where: '`cka-cp` 192.168.104.1 · `cka-w1` 192.168.104.3 · context `cka-vm` pe `127.0.0.1:6443`',
+    broken: 'Se pornesc cu `./vm/up.sh`. Scenariile 25 și 26 le resetează și le pregătesc singure.',
+    sc: ['25', '26'] }
+};
+
+const SC = {
+  '01': ['kubelet worker2', 'cka-worker2 e NotReady: kubelet oprit, dezactivat și cu `clientCAFile` greșit.'],
+  '02': ['apiserver', 'kubectl nu răspunde: două greșeli în manifestul kube-apiserver.'],
+  '03': ['coredns', 'Numele nu se rezolvă: CoreDNS stricat.'],
+  '06': ['etcd', 'Backup și restore etcd cu etcdctl și etcdutl.'],
+  '13': ['networkpolicy', 'NetworkPolicy: cine are voie să vorbească cu cine.'],
+  '27': ['workloads', 'Patru Deployment-uri, patru cauze: imagine, ConfigMap, probe, comandă.'],
+  '28': ['scheduler', 'Poduri Pending fără evenimente: scheduler-ul nu pornește.'],
+  '29': ['controller-manager', 'Deployment fără poduri: un controller dezactivat în controller-manager.'],
+  '30': ['kube-proxy', 'Service cu endpoints, dar ClusterIP nu răspunde: kube-proxy nu pornește.'],
+  '31': ['kubelet worker', 'cka-worker e NotReady: binar greșit în ExecStart, apoi portul greșit în kubelet.conf.'],
+  '32': ['netpol + dns', 'Podul api nu rezolvă numele după un default-deny: lipsește egress spre DNS.']
+};
+
+function worker(x, id, name, kubeletSc) {
+  const chips = [
+    ['kubelet', 'k-node', 'kubelet', kubeletSc], ['kube-proxy', 'k-net', 'kproxy', '30'],
+    ['calico-node', 'k-net', 'calico', '13 32'], ['containerd', 'k-node', 'containerd', '']
+  ];
+  let s = `<rect class="nodebox" x="${x}" y="380" width="400" height="176" rx="14"/>
+    <text class="nm" x="${x + 20}" y="406">${name}</text>
+    <text class="sb" x="${x + 150}" y="406">nod kind · 10.89.0.x</text>`;
+  chips.forEach(([label, cls, k, sc], i) => {
+    const cx = x + 20 + i * 92;
+    s += `<g class="c" tabindex="0" role="button" data-k="${k}" data-sc="${sc}">
+      <rect class="${cls}" x="${cx}" y="424" width="84" height="40" rx="7"/>
+      <text class="nm" x="${cx + 42}" y="449" text-anchor="middle" style="font-size:11px">${label}</text></g>`;
+  });
+  s += `<text class="sb" x="${x + 20}" y="490">pods</text><g class="c" tabindex="0" role="button" data-k="pods" data-sc="27">`;
+  for (let i = 0; i < 4; i++) {
+    const cx = x + 20 + i * 92;
+    s += `<rect class="box" x="${cx}" y="498" width="84" height="40" rx="7"/>
+      <text class="sb" x="${cx + 42}" y="522" text-anchor="middle">pod</text>`;
+  }
+  return s + '</g>';
+}
+$('#workers').innerHTML = worker(200, 'w1', 'cka-worker', '31') + worker(620, 'w2', 'cka-worker2', '01');
+
+const panel = $('#panel');
+function show(k) {
+  const d = K[k];
+  const tags = d.sc.length
+    ? d.sc.map(n => `<span class="tag">${n} ${NAMES[n]}</span>`).join('')
+    : '<span class="tag">fără scenariu dedicat</span>';
+  panel.innerHTML = `<h2>${ESC(d.name)}</h2>
+    <p class="kind" style="color:var(${d.color})">${ESC(d.kind)}</p>
+    <p class="role">${fmt(d.role)}</p>
+    <dl>
+      <div><dt>Unde îl găsești</dt><dd>${fmt(d.where)}</dd></div>
+      <div><dt>Când se strică</dt><dd>${fmt(d.broken)}</dd></div>
+      <div><dt>Scenarii</dt><dd><div class="tags">${tags}</div></dd></div>
+    </dl>`;
+}
+
+const comps = [...document.querySelectorAll('.c')];
+function select(el) {
+  comps.forEach(c => c.classList.remove('sel'));
+  el.classList.add('sel');
+  show(el.dataset.k);
+}
+comps.forEach(el => {
+  el.addEventListener('click', () => select(el));
+  el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(el); } });
+});
+
+let current = null;
+const chipsEl = $('#chips');
+Object.keys(SC).forEach(n => {
+  const b = document.createElement('button');
+  b.className = 'chip'; b.type = 'button'; b.setAttribute('aria-pressed', 'false');
+  b.innerHTML = `<b>${n}</b>${SC[n][0]}`;
+  b.addEventListener('click', () => {
+    current = current === n ? null : n;
+    chipsEl.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x === b && current !== null)));
+    $('#svg').classList.toggle('filtering', current !== null);
+    comps.forEach(c => c.classList.toggle('hl', current !== null && (' ' + (c.dataset.sc || '') + ' ').includes(' ' + current + ' ')));
+    $('#scline').innerHTML = current ? `${fmt(SC[current][1])} Pornești cu <code>cka start ${current}</code>.` : '';
+  });
+  chipsEl.appendChild(b);
+});
+
+select(document.querySelector('[data-k="apiserver"]'));
+</script>
