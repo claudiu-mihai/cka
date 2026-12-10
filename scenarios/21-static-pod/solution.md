@@ -12,6 +12,7 @@ exit
 k get pods -o wide | grep static-web                  # static-web-cka-worker2 (sufix = numele nodului)
 
 k -n kube-system get pods -o wide | grep scheduler    # pe cka-control-plane
+echo cka-control-plane > ~/devbox/cka/work/21-static-pod/scheduler-node.txt
 echo /etc/kubernetes/manifests/kube-scheduler.yaml > ~/devbox/cka/work/21-static-pod/scheduler-manifest.txt
 ```
 
