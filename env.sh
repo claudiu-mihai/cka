@@ -16,6 +16,7 @@ case $- in *i*) ;; *) return 0 2>/dev/null || true ;; esac
 #   - din zsh pornește un bash (≥4) curat, fără ~/.bashrc, ca terminalul de la examen; `exit` te întoarce în zsh
 #   - history pornește gol, merge în sesiune (↑, Ctrl+R) și nu se salvează nicăieri
 #   - `cka ssh` pe noduri nu salvează history (vezi cmd_ssh din ./cka)
+#   - în timpul unui mock exam, prompt-ul arată timpul rămas; la final terminalul e închis (vezi cmd_exam din ./cka)
 export CKA_EXAM="${CKA_EXAM:-1}"
 export CKA_EXAM_MODE="$CKA_EXAM"   # rămâne setat și după `CKA_EXAM=0 source env.sh` (zsh restaurează CKA_EXAM); îl citește ./cka
 if [ "$CKA_EXAM" = 1 ] && [ -n "${ZSH_VERSION:-}" ]; then
@@ -39,7 +40,22 @@ if [ "$CKA_EXAM" = 1 ] && [ -n "${BASH_VERSION:-}" ]; then
   unset HISTFILE          # nimic nu se scrie pe disc la ieșire
   history -c              # pornește gol
   HISTSIZE=2000
-  PS1='candidate@cka:\w$ '
+  # terminalul se înregistrează pentru mock exam: primește titlul cu timpul rămas și e închis la final
+  mkdir -p "$LAB_DIR/.state/exam-shells" && tty >"$LAB_DIR/.state/exam-shells/$$" 2>/dev/null
+  trap 'rm -f "$LAB_DIR/.state/exam-shells/$$"' EXIT
+  # prompt cu timpul rămas cât un mock exam e în curs: verde, galben sub 30 min, roșu sub 10
+  _cka_prompt() {
+    local s="$LAB_DIR/.state" t="" left c
+    if [ -f "$s/exam.deadline" ] && [ ! -f "$s/exam.finished" ]; then
+      left=$(( $(<"$s/exam.deadline") - $(date +%s) ))
+      if [ "$left" -gt 0 ]; then
+        c='\[\e[32m\]'; [ "$left" -le 1800 ] && c='\[\e[33m\]'; [ "$left" -le 600 ] && c='\[\e[1;31m\]'
+        t="${c}[⏱ $(( (left + 59) / 60 ))m]\[\e[0m\] "
+      fi
+    fi
+    PS1="${t}candidate@cka:\w\$ "
+  }
+  PROMPT_COMMAND=_cka_prompt
 fi
 
 if [ -n "${ZSH_VERSION:-}" ]; then

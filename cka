@@ -23,8 +23,9 @@ ${B}cka${N} — laborator CKA (Kubernetes $K8S_VERSION)
   cka solution <id>           soluția explicată
   cka reset <id>              curăță scenariul (repară nodurile dacă a fost stricat ceva)
   cka ssh <node>              shell root pe nod (kind: cka-control-plane, cka-worker, cka-worker2 · VM: cka-cp, cka-w1)
-  cka exam [n]                mock exam: n sarcini aleatoare (implicit 16), 120 min
-  cka exam check              notează mock exam-ul
+  cka exam [n] [-y]           mock exam: n sarcini aleatoare (implicit 16), 120 min; cere confirmare dacă unul e în curs
+  cka exam time               timpul rămas (îl vezi și în prompt și în titlul ferestrei)
+  cka exam check              predă examenul și îl notează (după final: arată rezultatul salvat)
   cka status                  starea clusterului
 
   <id> poate fi un prefix: "cka start 06" = 06-etcd-backup-restore
@@ -98,6 +99,7 @@ reset_active() {
 
 cmd_start() {
   local id; id=$(resolve "$1"); need_cluster "$id"
+  guard_exam "cka start resetează sarcinile rămase active, inclusiv pe cele din examen."
   reset_active "$id"
   echo "${D}Pregătesc scenariul $id ...${N}"
   run_script "$id" reset.sh >/dev/null 2>&1
@@ -138,29 +140,165 @@ cmd_ssh() {
     || die "Nod necunoscut: $n (kind: cka-control-plane, cka-worker, cka-worker2 · VM: cka-cp, cka-w1)"
 }
 
-cmd_exam() {
-  if [ "${1:-}" = "check" ]; then
-    [ -f "$STATE/exam.list" ] || die "Nu ai un exam pornit. cka exam"
-    local tot=0 got=0 id line p t mins
-    mins=$(( ($(date +%s) - $(cat "$STATE/exam.started")) / 60 ))
-    echo "${B}Notare mock exam${N} (timp: $mins min din 120)"
-    while read -r id; do
-      line=$(run_script "$id" check.sh 2>/dev/null | grep '^__SCORE__')
-      p=$(echo "$line" | awk '{print $2}'); t=$(echo "$line" | awk '{print $3}')
-      p=${p:-0}; t=${t:-1}
-      w=$(meta "$id" | grep -o 'Weight: *[0-9]*' | grep -o '[0-9]*'); w=${w:-5}
-      got=$(( got + w * p * 100 / t )); tot=$(( tot + w * 100 ))
-      if [ "$p" = "$t" ]; then mark="${G}✔${N}"; else mark="${R}✘${N}"; fi
-      printf "  %s %-32s %s/%s criterii  (pondere %s%%)\n" "$mark" "$id" "$p" "$t" "$w"
-    done <"$STATE/exam.list"
-    local pct=$(( got / (tot / 100) ))
-    echo
-    if [ $pct -ge 66 ]; then echo "${G}${B}Scor: $pct% — TRECUT${N} (prag 66%)"; else echo "${R}${B}Scor: $pct% — PICAT${N} (prag 66%)"; fi
-    echo "${D}Pentru fiecare ✘: cka solution <id>${N}"
-    return
+EXAM_MIN="${CKA_EXAM_MINUTES:-120}"   # durata mock exam-ului (CKA_EXAM_MINUTES=5 pentru un test rapid)
+YES=""
+
+# confirm "întrebare" — continuă doar la y/da; fără terminal (sau Enter) înseamnă nu
+confirm() {
+  local a
+  ( : </dev/tty ) 2>/dev/null || return 1     # fără terminal: nu
+  read -r -p "$1 [y/N] " a </dev/tty || return 1
+  case "$a" in y|Y|yes|da|d|D) return 0 ;; esac
+  return 1
+}
+
+# secundele rămase din examenul în curs; eșuează dacă nu e niciunul (terminat, predat, abandonat, în setup)
+exam_left() {
+  [ -f "$STATE/exam.list" ] && [ ! -f "$STATE/exam.finished" ] || return 1
+  local end
+  if [ -f "$STATE/exam.deadline" ]; then end=$(cat "$STATE/exam.deadline")
+  elif [ -f "$STATE/exam.started" ]; then end=$(( $(cat "$STATE/exam.started") + 7200 ))
+  else return 1; fi
+  echo $(( end - $(date +%s) ))
+}
+fmt_left() { local s=$1; [ "$s" -lt 0 ] && s=0; printf '%d:%02d' $((s / 60)) $((s % 60)); }
+
+# shell-urile de examen deschise (le înregistrează env.sh): "pid tty"
+exam_shells() {
+  local f pid
+  for f in "$STATE"/exam-shells/*; do
+    [ -e "$f" ] || continue
+    pid=$(basename "$f")
+    if kill -0 "$pid" 2>/dev/null; then echo "$pid $(cat "$f")"; else rm -f "$f"; fi
+  done
+}
+tell_shells() { local pid tty; exam_shells | while read -r pid tty; do [ -w "$tty" ] && printf '\r\n%s\r\n' "$1" >"$tty"; done; }
+set_titles()  { local pid tty; exam_shells | while read -r pid tty; do [ -w "$tty" ] && printf '\033]0;%s\007' "$1" >"$tty"; done; }
+notify() {
+  command -v osascript >/dev/null 2>&1 || return 0
+  osascript -e "display notification \"$1\" with title \"CKA mock exam\" sound name \"Glass\"" >/dev/null 2>&1 || true
+}
+
+exam_stop_timer() {
+  local pid; pid=$(cat "$STATE/exam.timer.pid" 2>/dev/null) || return 0
+  if [ "$pid" != "$$" ] && ps -p "$pid" -o command= 2>/dev/null | grep -q 'cka _exam-timer'; then kill "$pid" 2>/dev/null; fi
+  rm -f "$STATE/exam.timer.pid"
+}
+
+# guard_exam "<ce se va întâmpla>" — cere confirmare dacă un examen e în curs; la "da" examenul e abandonat
+guard_exam() {
+  local l; l=$(exam_left) || return 0
+  [ "$l" -gt 0 ] || return 0
+  [ "$YES" = 1 ] || {
+    echo "${Y}${B}Ai un mock exam în curs${N}${Y} (rămas: $(fmt_left "$l")).${N} $1" >&2
+    confirm "Continui? Examenul curent se pierde." || die "Anulat. Examenul continuă (notare: cka exam check)."
+  }
+  exam_stop_timer
+  echo abandoned >"$STATE/exam.finished"
+}
+
+exam_grade() {
+  local tot=0 got=0 id line p t w mark mins end total=120 st
+  st=$(cat "$STATE/exam.started"); end=$(date +%s)
+  if [ -f "$STATE/exam.deadline" ]; then
+    total=$(( ($(cat "$STATE/exam.deadline") - st) / 60 ))
+    [ "$end" -gt "$(cat "$STATE/exam.deadline")" ] && end=$(cat "$STATE/exam.deadline")
   fi
-  local n="${1:-16}" id i=0 g groups=" " picked=() first=() last=()
+  mins=$(( (end - st) / 60 ))
+  echo "${B}Notare mock exam${N} (timp: $mins min din $total)"
+  while read -r id; do
+    line=$(run_script "$id" check.sh 2>/dev/null | grep '^__SCORE__')
+    p=$(echo "$line" | awk '{print $2}'); t=$(echo "$line" | awk '{print $3}')
+    p=${p:-0}; t=${t:-1}
+    w=$(meta "$id" | grep -o 'Weight: *[0-9]*' | grep -o '[0-9]*'); w=${w:-5}
+    got=$(( got + w * p * 100 / t )); tot=$(( tot + w * 100 ))
+    if [ "$p" = "$t" ]; then mark="${G}✔${N}"; else mark="${R}✘${N}"; fi
+    printf "  %s %-32s %s/%s criterii  (pondere %s%%)\n" "$mark" "$id" "$p" "$t" "$w"
+  done <"$STATE/exam.list"
+  local pct=$(( got / (tot / 100) ))
+  echo
+  if [ $pct -ge 66 ]; then echo "${G}${B}Scor: $pct% — TRECUT${N} (prag 66%)"; else echo "${R}${B}Scor: $pct% — PICAT${N} (prag 66%)"; fi
+  echo "${D}Pentru fiecare ✘: cka solution <id>${N}"
+}
+
+# exam_finish timeout|submit|late — încheie examenul, notează, salvează rezultatul în .state/exam.result
+exam_finish() {
+  local pid tty
+  echo "$1" >"$STATE/exam.finished"
+  exam_stop_timer
+  if [ "$1" = timeout ]; then
+    set_titles "CKA ⏱ timp expirat"
+    tell_shells "${R}${B}⏱ TIMPUL A EXPIRAT.${N} Examenul s-a încheiat, terminalul se închide. Rezultatul: cka exam check"
+    notify "Timpul a expirat. Se notează examenul..."
+    sleep 2
+    exam_shells | while read -r pid tty; do kill -HUP "$pid" 2>/dev/null; done
+  fi
+  exam_grade >"$STATE/exam.result.tmp" 2>&1
+  mv "$STATE/exam.result.tmp" "$STATE/exam.result"
+  [ "$1" = timeout ] && notify "$(grep -o 'Scor: [0-9]*% — [A-Z]*' "$STATE/exam.result" | head -1). Detalii: cka exam check"
+  return 0
+}
+
+# procesul din fundal: actualizează titlul ferestrelor, avertizează, oprește examenul la final
+cmd_exam_timer() {
+  local end="$1" left w warned=" "
+  while :; do
+    [ "$(cat "$STATE/exam.deadline" 2>/dev/null)" = "$end" ] && [ ! -f "$STATE/exam.finished" ] || exit 0
+    left=$(( end - $(date +%s) ))
+    [ "$left" -le 0 ] && break
+    set_titles "CKA ⏱ $(( (left + 59) / 60 )) min"
+    # cel mai mic prag atins (30/15/5/1 min), o singură notificare per prag
+    for w in 1 5 15 30; do
+      if [ "$left" -le $((w * 60)) ]; then
+        [[ "$warned" == *" $w "* ]] || { notify "Mai ai $w min."; warned+="$w "; }
+        break
+      fi
+    done
+    sleep $(( left < 20 ? left : 20 ))
+  done
+  exam_finish timeout
+}
+
+cmd_exam_time() {
+  local l
+  if l=$(exam_left) && [ "$l" -gt 0 ]; then echo "Timp rămas: ${B}$(fmt_left "$l")${N} din $EXAM_MIN min"
+  elif [ -f "$STATE/exam.result" ]; then echo "Examenul s-a încheiat. Rezultatul: cka exam check"
+  else echo "Nu ai un mock exam în curs. Pornește: cka exam"; fi
+}
+
+cmd_exam_check() {
+  [ -f "$STATE/exam.list" ] || die "Nu ai un exam pornit. cka exam"
+  local l st
+  st=$(cat "$STATE/exam.finished" 2>/dev/null || true)
+  case "$st" in
+    timeout|submit|late)
+      [ -f "$STATE/exam.result" ] || die "Notarea rulează încă. Mai încearcă în câteva secunde."
+      cat "$STATE/exam.result"; echo "${D}(rezultatul de la încheierea examenului: $st)${N}"; return ;;
+    abandoned|setup) die "Nu ai un mock exam în curs. Pornește: cka exam" ;;
+  esac
+  l=$(exam_left) || die "Nu ai un mock exam în curs. Pornește: cka exam"
+  if [ "$l" -le 0 ]; then exam_finish late
+  else
+    [ "$YES" = 1 ] || confirm "Mai ai $(fmt_left "$l"). Predai examenul? După notare nu mai poți lucra la el." \
+      || die "Examenul continuă. Timp rămas: cka exam time"
+    exam_finish submit
+  fi
+  cat "$STATE/exam.result"
+}
+
+cmd_exam() {
+  case "${1:-}" in
+    check) shift; for a in "$@"; do case "$a" in -y|--yes) YES=1 ;; esac; done; cmd_exam_check; return ;;
+    time)  cmd_exam_time; return ;;
+  esac
+  local n=16 a id i=0 g groups=" " picked=() first=() last=() start
+  for a in "$@"; do
+    case "$a" in -y|--yes) YES=1 ;; ''|*[!0-9]*) die "Folosire: cka exam [n] [-y] | cka exam check | cka exam time" ;; *) n=$a ;; esac
+  done
   need_cluster ""
+  guard_exam "cka exam pornește un examen nou și resetează toate scenariile."
+  exam_stop_timer
+  echo setup >"$STATE/exam.finished"; rm -f "$STATE/exam.result" "$STATE/exam.deadline"
   echo "${D}Curăț toate scenariile ...${N}"
   for id in $(ls "$SC_DIR"); do run_script "$id" reset.sh >/dev/null 2>&1; done
   rm -f "$STATE"/*.active
@@ -179,7 +317,7 @@ cmd_exam() {
     if [ -f "$SC_DIR/$id/.exam-last" ]; then last+=("$id"); else first+=("$id"); fi
   done
   printf '%s\n' "${first[@]}" "${last[@]}" | grep . >"$STATE/exam.list"
-  echo "${B}Mock exam: $(wc -l <"$STATE/exam.list" | tr -d ' ') sarcini, 120 minute, prag 66%${N}"
+  echo "${B}Mock exam: $(wc -l <"$STATE/exam.list" | tr -d ' ') sarcini, $EXAM_MIN minute, prag 66%${N}"
   : >"$STATE/exam.md"
   while read -r id; do
     i=$((i+1)); printf "  pregătesc %-32s\r" "$id"
@@ -187,9 +325,15 @@ cmd_exam() {
     touch "$STATE/$id.active"
     { echo "## Question $i — $(title "$id")  [$id]"; echo "_$(meta "$id")_"; sed -n '3,$p' "$SC_DIR/$id/task.md"; echo; echo "---"; } >>"$STATE/exam.md"
   done <"$STATE/exam.list"
-  date +%s >"$STATE/exam.started"
+  start=$(date +%s)
+  echo "$start" >"$STATE/exam.started"
+  echo $(( start + EXAM_MIN * 60 )) >"$STATE/exam.deadline"
+  rm -f "$STATE/exam.finished"
+  nohup "$LAB_DIR/cka" _exam-timer "$(cat "$STATE/exam.deadline")" >"$STATE/exam.timer.log" 2>&1 &
+  echo $! >"$STATE/exam.timer.pid"
   echo; echo "Enunțurile: ${B}$STATE/exam.md${N}   (less .state/exam.md)"
-  echo "Cronometrul a pornit. La final: ${B}cka exam check${N}"
+  echo "Cronometrul a pornit: ${B}$EXAM_MIN min${N}. Timpul rămas e în prompt, în titlul ferestrei și în ${B}cka exam time${N}."
+  echo "La final terminalele de examen se închid și examenul se notează singur. Predai mai devreme: ${B}cka exam check${N}"
 }
 
 cmd_status() {
@@ -205,9 +349,12 @@ case "${1:-help}" in
   check)     [ $# -ge 2 ] || die "cka check <id>"; cmd_check "$2" ;;
   hint)      [ $# -ge 2 ] || die "cka hint <id>"; id=$(resolve "$2"); cat "$SC_DIR/$id/hint.md" ;;
   solution)  [ $# -ge 2 ] || die "cka solution <id>"; id=$(resolve "$2"); cat "$SC_DIR/$id/solution.md" ;;
-  reset)     [ $# -ge 2 ] || die "cka reset <id>"; id=$(resolve "$2"); run_script "$id" reset.sh; rm -f "$STATE/$id.started" "$STATE/$id.active"; echo "Reset $id ok" ;;
+  reset)     [ $# -ge 2 ] || die "cka reset <id>"; id=$(resolve "$2")
+             grep -qx "$id" "$STATE/exam.list" 2>/dev/null && guard_exam "$id face parte din examen."
+             run_script "$id" reset.sh; rm -f "$STATE/$id.started" "$STATE/$id.active"; echo "Reset $id ok" ;;
   ssh)       cmd_ssh "${2:-}" ;;
-  exam)      cmd_exam "${2:-}" ;;
+  exam)      shift; cmd_exam "$@" ;;
+  _exam-timer) cmd_exam_timer "$2" ;;
   status)    cmd_status ;;
   help|-h|--help) usage ;;
   *) usage; exit 1 ;;

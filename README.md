@@ -19,8 +19,17 @@ cka hint 01              # indiciu
 cka solution 01          # soluția explicată + capcane
 cka reset 01             # curăță (start-ul următor curăță oricum scenariul anterior)
 cka exam                 # mock exam: 16 sarcini aleatoare, 120 min, prag 66%
-cka exam check           # notare ponderată
+cka exam time            # timpul rămas
+cka exam check           # predai examenul și îl notezi (după final: rezultatul salvat)
 ```
+
+### Mock exam: cronometru și protecții
+- Timpul rămas apare în prompt (`[⏱ 87m]`, galben sub 30 min, roșu sub 10), în titlul ferestrei și în `cka exam time`.
+  Notificări macOS la 30, 15, 5 și 1 minut.
+- La final terminalele de examen se închid (ca la examenul real), examenul se notează singur, iar
+  rezultatul rămâne în `.state/exam.result` (`cka exam check` îl afișează).
+- `cka exam`, `cka start` și `cka reset` cer confirmare dacă un examen e în curs, ca să nu-l resetezi din greșeală.
+- Test rapid al cronometrului: `CKA_EXAM_MINUTES=2 cka exam 3`.
 
 ### Mod examen (implicit: bash, fără history)
 ```bash
@@ -51,6 +60,7 @@ cka ssh cka-cp
 
 ## Fișiere
 - `docs/tips.md` — trucuri de examen, path-uri, comenzi de memorat
+- `tools/check-namespaces.sh` — verifică faptul că fiecare scenariu are namespace-ul lui (resetul unuia nu-l strică pe altul)
 - `docs/networking-troubleshooting.md` — depanare rețea pas cu pas: pod → Service → kube-proxy → DNS → NetworkPolicy → Ingress/Gateway → CNI
 - `docs/design.md`, `docs/plan.md` — designul laboratorului
 - `scenarios/NN-*/` — `task.md`, `setup.sh`, `check.sh` (read-only), `hint.md`, `solution.md`, `reset.sh`
