@@ -1,7 +1,7 @@
-# Fix the broken workloads in shop
+# Fix the broken workloads in storefront
 > Domain: Troubleshooting · Weight: 7% · ~12 min
 
-The namespace `shop` contains four Deployments: `catalog`, `cart`, `checkout` and `payments`.
+The namespace `storefront` contains four Deployments: `catalog`, `cart`, `checkout` and `payments`.
 None of them has all replicas available.
 
 1. Find the root cause for each Deployment and fix it so that **all replicas are Ready**.

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -e
-kubectl create ns shop
+kubectl create ns storefront
 mkdir -p "$LAB_DIR/work/$SCENARIO"
 kubectl apply -f - <<'YAML'
 apiVersion: v1
 kind: ConfigMap
-metadata: { name: cart-config, namespace: shop }
+metadata: { name: cart-config, namespace: storefront }
 data:
-  redis_host: redis.shop.svc
+  redis_host: redis.storefront.svc
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: catalog, namespace: shop }
+metadata: { name: catalog, namespace: storefront }
 spec:
   replicas: 2
   selector: { matchLabels: { app: catalog } }
@@ -23,7 +23,7 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: cart, namespace: shop }
+metadata: { name: cart, namespace: storefront }
 spec:
   replicas: 1
   selector: { matchLabels: { app: cart } }
@@ -40,7 +40,7 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: checkout, namespace: shop }
+metadata: { name: checkout, namespace: storefront }
 spec:
   replicas: 2
   selector: { matchLabels: { app: checkout } }
@@ -59,7 +59,7 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: payments, namespace: shop }
+metadata: { name: payments, namespace: storefront }
 spec:
   replicas: 1
   selector: { matchLabels: { app: payments } }

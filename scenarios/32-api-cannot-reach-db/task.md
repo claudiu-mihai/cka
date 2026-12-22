@@ -1,7 +1,7 @@
 # api cannot reach db by name
 > Domain: Troubleshooting · Weight: 7% · ~10 min
 
-In namespace `finance`, pods with label `app=api` must talk to the Service `db` (port 80).
+In namespace `ledger`, pods with label `app=api` must talk to the Service `db` (port 80).
 The security team applied a default-deny policy and an explicit allow policy, yet the `api`
 pod reports `wget: bad address 'db'`.
 

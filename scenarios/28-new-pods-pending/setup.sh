@@ -6,6 +6,6 @@ podman exec cka-control-plane bash -c '
   sed -i "s#--kubeconfig=/etc/kubernetes/scheduler.conf#--kubeconfig=/etc/kubernetes/kube-scheduler.conf#" $m
 '
 sleep 15
-kubectl create ns sched
-kubectl -n sched create deployment web --image=nginx:1.27-alpine --replicas=3
+kubectl create ns pending-app
+kubectl -n pending-app create deployment web --image=nginx:1.27-alpine --replicas=3
 sleep 5

@@ -1,8 +1,8 @@
 # Soluție: kube-scheduler stricat
 
 ```bash
-k -n sched get pods -o wide            # Pending, NODE <none>
-k -n sched describe pod -l app=web     # Events: <none>  ← nimeni nu încearcă să-l programeze
+k -n pending-app get pods -o wide            # Pending, NODE <none>
+k -n pending-app describe pod -l app=web     # Events: <none>  ← nimeni nu încearcă să-l programeze
 k -n kube-system get pods | grep sched # kube-scheduler-…  RunContainerError / CrashLoopBackOff
 k -n kube-system describe pod kube-scheduler-cka-control-plane | grep -A2 -i message
 #   exec: "kube-schedular": executable file not found in $PATH   ← greșeala 1
@@ -16,7 +16,7 @@ crictl ps -a | grep sched; crictl logs <id>
 ls /etc/kubernetes/*.conf                                     # scheduler.conf
 #   --kubeconfig=/etc/kubernetes/scheduler.conf
 watch crictl ps                                               # kube-scheduler Running
-k -n sched get pods -o wide                                   # Running pe worker-e
+k -n pending-app get pods -o wide                                   # Running pe worker-e
 ```
 
 **De ce:** schedulerul este cel care setează `spec.nodeName`. Când lipsește, podurile rămân Pending fără
