@@ -46,5 +46,19 @@ if [ -n "${ZSH_VERSION:-}" ]; then
   autoload -Uz compinit 2>/dev/null && compinit -i 2>/dev/null
   source <(kubectl completion zsh) 2>/dev/null && compdef k=kubectl 2>/dev/null
 elif [ -n "${BASH_VERSION:-}" ]; then
+  # `kubectl completion bash` folosește funcții din bash-completion (_get_comp_words_by_ref);
+  # cu --rcfile nu se citește ~/.bashrc, deci îl încărcăm aici (pe examen e deja încărcat)
+  if ! declare -F _get_comp_words_by_ref >/dev/null; then
+    for _f in /opt/homebrew/etc/profile.d/bash_completion.sh /usr/local/etc/profile.d/bash_completion.sh \
+              "$HOME/.nix-profile/share/bash-completion/bash_completion" \
+              "/etc/profiles/per-user/$USER/share/bash-completion/bash_completion" \
+              /run/current-system/sw/share/bash-completion/bash_completion \
+              /usr/share/bash-completion/bash_completion; do
+      [ -r "$_f" ] && { . "$_f"; break; }
+    done
+    unset _f
+  fi
+  declare -F _get_comp_words_by_ref >/dev/null \
+    || echo "Tab pentru kubectl nu merge fără bash-completion. Instalează: brew install bash-completion@2" >&2
   source <(kubectl completion bash) 2>/dev/null && complete -o default -F __start_kubectl k
 fi
