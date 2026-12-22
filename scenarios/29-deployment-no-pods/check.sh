@@ -9,7 +9,7 @@ crit "Niciun manifest în plus în /etc/kubernetes/manifests" \
      onnode cka-control-plane "[ \$(ls /etc/kubernetes/manifests | wc -l) -eq 4 ]"
 eq   "api: 3 replici Ready" "$(jp -n cm-lab deploy api '{.status.readyReplicas}')" "3"
 eq   "Deployment-ul api e cel original (generation 1)" "$(jp -n cm-lab deploy api '{.metadata.generation}')" "1"
-f="$LAB_DIR/work/29-controller-manager/cause.txt"
+f="$LAB_DIR/work/29-deployment-no-pods/cause.txt"
 crit "cause.txt numește controller-manager și flagul --controllers" \
      bash -c "grep -qi 'controller-manager' '$f' && grep -q -- '--controllers' '$f'"
 summary

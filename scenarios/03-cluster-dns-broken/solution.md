@@ -10,7 +10,7 @@ k -n kube-system get cm coredns -o yaml | grep kubernetes   # "kubernetes cluste
 k -n kube-system edit cm coredns                      # → kubernetes cluster.local in-addr.arpa ip6.arpa
 k -n kube-system rollout restart deploy coredns       # sau așteaptă plugin-ul reload (~30s)
 
-k -n kube-system get svc kube-dns -o jsonpath='{.spec.clusterIP}' > ~/devbox/cka/work/03-coredns/dns-ip.txt
+k -n kube-system get svc kube-dns -o jsonpath='{.spec.clusterIP}' > ~/devbox/cka/work/03-cluster-dns-broken/dns-ip.txt
 
 k -n dns-test run t --rm -it --image=busybox:1.37 --restart=Never -- nslookup web.dns-test.svc.cluster.local
 ```

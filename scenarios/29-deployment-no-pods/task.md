@@ -7,6 +7,6 @@ Scheduling works and all nodes are Ready. All control plane pods show `Running`.
 1. Find the root cause and fix it, so that `api` has 3 Ready pods.
 2. Fix the existing control plane configuration. Do not recreate the Deployment and do not create pods manually.
 3. Write the name of the misconfigured component and the faulty flag (one line, e.g. `component --flag=value`) to
-   `~/devbox/cka/work/29-controller-manager/cause.txt`.
+   `~/devbox/cka/work/29-deployment-no-pods/cause.txt`.
 
 Access the control plane node with: `cka ssh cka-control-plane`

@@ -19,7 +19,7 @@ vim /etc/kubernetes/manifests/kube-controller-manager.yaml
 k -n cm-lab get pods
 
 echo 'kube-controller-manager --controllers=*,bootstrapsigner,tokencleaner,-replicaset-controller' \
-  > ~/devbox/cka/work/29-controller-manager/cause.txt
+  > ~/devbox/cka/work/29-deployment-no-pods/cause.txt
 ```
 
 **De ce:** fiecare verigă din lanț are controllerul ei, iar toate rulează în kube-controller-manager:

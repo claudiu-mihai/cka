@@ -5,5 +5,5 @@ has "Corefile servește zona cluster.local" "$(jp -n kube-system cm coredns '{.d
 out=$(netprobe dns-test 'nslookup web.dns-test.svc.cluster.local')
 has "web.dns-test.svc.cluster.local se rezolvă" "$out" "Name:"
 eq  "dns-ip.txt conține ClusterIP-ul kube-dns" \
-    "$(tr -d ' \n' <"$LAB_DIR/work/03-coredns/dns-ip.txt" 2>/dev/null)" "$(jp -n kube-system svc kube-dns '{.spec.clusterIP}')"
+    "$(tr -d ' \n' <"$LAB_DIR/work/03-cluster-dns-broken/dns-ip.txt" 2>/dev/null)" "$(jp -n kube-system svc kube-dns '{.spec.clusterIP}')"
 summary
