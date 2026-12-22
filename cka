@@ -126,9 +126,9 @@ cmd_check() {
 
 cmd_ssh() {
   local n="${1:-cka-control-plane}"
-  # CKA_EXAM=1: shell-ul de pe nod nu citește și nu salvează history (HISTFILE=/dev/null)
+  # implicit (CKA_EXAM≠0): shell-ul de pe nod nu citește și nu salvează history (HISTFILE=/dev/null)
   local nohist=""
-  [ "${CKA_EXAM:-}" = 1 ] && nohist="export HISTFILE=/dev/null; "
+  [ "${CKA_EXAM_MODE:-${CKA_EXAM:-1}}" = 1 ] && nohist="export HISTFILE=/dev/null; "
   case "$n" in
     cka-cp|cka-w1)
       [ -n "$nohist" ] && exec limactl shell --workdir / "$n" sudo -i env HISTFILE=/dev/null bash -i

@@ -6,7 +6,7 @@ Scenarii în stilul examenului, cu verificare automată, indicii și soluții ex
 ```bash
 cd ~/devbox/cka
 ./cluster/up.sh          # o dată: mașina podman "cka" + cluster kind (1 cp + 2 workeri) + Calico, metrics-server, Gateway API
-source env.sh            # în fiecare terminal: KUBECONFIG izolat, alias k, $do, completare
+source env.sh            # în fiecare terminal: bash curat fără history (vezi Mod examen), KUBECONFIG izolat, alias k, $do, completare
 cka list
 ```
 
@@ -22,12 +22,13 @@ cka exam                 # mock exam: 16 sarcini aleatoare, 120 min, prag 66%
 cka exam check           # notare ponderată
 ```
 
-### Mod examen (bash, fără history)
+### Mod examen (implicit: bash, fără history)
 ```bash
-CKA_EXAM=1 source env.sh # din zsh: deschide un bash ≥4 curat, ca terminalul de la examen
+source env.sh            # din zsh: deschide un bash ≥4 curat, ca terminalul de la examen (pentru task-uri și mock exam)
 #   history pornește gol, ↑ / Ctrl+R merg în sesiune, nimic nu se salvează pe disc
 #   cka ssh <nod> nu salvează history nici pe noduri
 exit                     # înapoi în zsh, cu history-ul tău neatins
+CKA_EXAM=0 source env.sh # fără modul examen: rămâi în zsh, history normal
 ```
 
 Fișierele de output cerute în enunțuri se scriu în `~/devbox/cka/work/<scenariu>/`.
