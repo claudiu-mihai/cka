@@ -360,6 +360,8 @@ Regulă: **taint = nodul respinge**, **affinity = pod-ul atrage**. Pentru „doa
 
 ## 4. Services & Networking (20%)
 
+> Procedura de depanare, pas cu pas: [`networking-troubleshooting.md`](networking-troubleshooting.md).
+
 ### Modelul de rețea
 Fiecare pod are IP propriu. Toate pod-urile comunică între ele direct, fără NAT. Asta o asigură CNI-ul. IP-urile
 pod-urilor se schimbă la recreare, de aceea există Services.

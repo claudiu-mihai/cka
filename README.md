@@ -51,5 +51,6 @@ cka ssh cka-cp
 
 ## Fișiere
 - `docs/tips.md` — trucuri de examen, path-uri, comenzi de memorat
+- `docs/networking-troubleshooting.md` — depanare rețea pas cu pas: pod → Service → kube-proxy → DNS → NetworkPolicy → Ingress/Gateway → CNI
 - `docs/design.md`, `docs/plan.md` — designul laboratorului
 - `scenarios/NN-*/` — `task.md`, `setup.sh`, `check.sh` (read-only), `hint.md`, `solution.md`, `reset.sh`
