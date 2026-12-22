@@ -22,7 +22,7 @@ k -n kube-system rollout status ds kube-proxy
 k run t --rm -it --image=busybox:1.37 --restart=Never -- wget -qO- -T3 http://echo.edge   # Welcome to nginx
 
 echo 'kube-proxy: config.conf in ConfigMap kube-proxy references kubeconfig.yaml, mounted file is kubeconfig.conf' \
-  > ~/devbox/cka/work/30-kube-proxy/cause.txt
+  > ~/devbox/cka/work/30-new-services-unreachable/cause.txt
 ```
 
 **De ce „serviciile vechi merg”:** kube-proxy nu face proxy pe date. El scrie reguli iptables/nftables pe

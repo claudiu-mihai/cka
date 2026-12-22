@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 kubectl delete ns edge --ignore-not-found
-rm -rf "$LAB_DIR/work/30-kube-proxy"
+rm -rf "$LAB_DIR/work/30-new-services-unreachable"
 if kubectl -n kube-system get cm kube-proxy -o jsonpath='{.data.config\.conf}' | grep -q 'kubeconfig.yaml'; then
   kubectl -n kube-system get cm kube-proxy -o yaml \
     | sed 's#kubeconfig: /var/lib/kube-proxy/kubeconfig.yaml#kubeconfig: /var/lib/kube-proxy/kubeconfig.conf#' \

@@ -9,6 +9,6 @@ crit "niciun pod kube-proxy în CrashLoopBackOff" \
 has  "http://echo.edge răspunde" "$(netprobe default 'wget -qO- -T 5 http://echo.edge')" "Welcome to nginx"
 eq   "Service echo nemodificat (port 80)" "$(jp -n edge svc echo '{.spec.ports[0].port}')" "80"
 eq   "Deployment echo nemodificat (generation 1)" "$(jp -n edge deploy echo '{.metadata.generation}')" "1"
-f="$LAB_DIR/work/30-kube-proxy/cause.txt"
+f="$LAB_DIR/work/30-new-services-unreachable/cause.txt"
 crit "cause.txt numește kube-proxy" grep -qi 'kube-proxy' "$f"
 summary
