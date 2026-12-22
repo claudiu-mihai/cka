@@ -22,6 +22,14 @@ cka exam                 # mock exam: 16 sarcini aleatoare, 120 min, prag 66%
 cka exam check           # notare ponderată
 ```
 
+### Mod examen (bash, fără history)
+```bash
+CKA_EXAM=1 source env.sh # din zsh: deschide un bash ≥4 curat, ca terminalul de la examen
+#   history pornește gol, ↑ / Ctrl+R merg în sesiune, nimic nu se salvează pe disc
+#   cka ssh <nod> nu salvează history nici pe noduri
+exit                     # înapoi în zsh, cu history-ul tău neatins
+```
+
 Fișierele de output cerute în enunțuri se scriu în `~/devbox/cka/work/<scenariu>/`.
 
 În `cka exam` apare cel mult un scenariu care strică tot clusterul (apiserver, scheduler, controller-manager

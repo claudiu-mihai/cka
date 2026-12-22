@@ -11,6 +11,36 @@ alias k=kubectl 2>/dev/null || true
 export do="--dry-run=client -o yaml"
 export now="--force --grace-period 0"
 case $- in *i*) ;; *) return 0 2>/dev/null || true ;; esac
+
+# Mod examen: `CKA_EXAM=1 source env.sh`
+#   - din zsh pornește un bash (≥4) curat, fără ~/.bashrc, ca terminalul de la examen; `exit` te întoarce în zsh
+#   - history pornește gol, merge în sesiune (↑, Ctrl+R) și nu se salvează nicăieri
+#   - `cka ssh` pe noduri nu mai salvează history (vezi cmd_ssh din ./cka)
+if [ "${CKA_EXAM:-}" = 1 ] && [ -n "${ZSH_VERSION:-}" ]; then
+  _cka_bash=""
+  # bash ≥4 cu readline (↑, Ctrl+R, Tab); bash-ul minimal din nix nu are `complete`, deci e sărit
+  for _b in /opt/homebrew/bin/bash /usr/local/bin/bash $(type -ap bash); do
+    [ -x "$_b" ] && "$_b" -c '[ "${BASH_VERSINFO[0]}" -ge 4 ] && type complete' >/dev/null 2>&1 && { _cka_bash=$_b; break; }
+  done
+  unset _b
+  if [ -z "$_cka_bash" ]; then
+    echo "CKA_EXAM: nu găsesc bash ≥4 cu readline (macOS /bin/bash e 3.2). Instalează: brew install bash" >&2
+    unset _cka_bash; return 1
+  fi
+  echo "Mod examen: bash $("$_cka_bash" -c 'echo $BASH_VERSION'), fără history salvat. 'exit' = înapoi în zsh."
+  CKA_EXAM=1 "$_cka_bash" --rcfile "$LAB_DIR/env.sh" -i
+  unset _cka_bash
+  return 0
+fi
+
+if [ "${CKA_EXAM:-}" = 1 ] && [ -n "${BASH_VERSION:-}" ]; then
+  export CKA_EXAM=1
+  unset HISTFILE          # nimic nu se scrie pe disc la ieșire
+  history -c              # pornește gol
+  HISTSIZE=2000
+  PS1='candidate@cka:\w$ '
+fi
+
 if [ -n "${ZSH_VERSION:-}" ]; then
   autoload -Uz compinit 2>/dev/null && compinit -i 2>/dev/null
   source <(kubectl completion zsh) 2>/dev/null && compdef k=kubectl 2>/dev/null

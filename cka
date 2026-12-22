@@ -126,8 +126,15 @@ cmd_check() {
 
 cmd_ssh() {
   local n="${1:-cka-control-plane}"
-  case "$n" in cka-cp|cka-w1) exec limactl shell --workdir / "$n" sudo -i ;; esac
-  podman exec -it "$n" bash -c 'cd /root; export PS1="root@'"$n"':\w# "; exec bash --norc' \
+  # CKA_EXAM=1: shell-ul de pe nod nu citește și nu salvează history (HISTFILE=/dev/null)
+  local nohist=""
+  [ "${CKA_EXAM:-}" = 1 ] && nohist="export HISTFILE=/dev/null; "
+  case "$n" in
+    cka-cp|cka-w1)
+      [ -n "$nohist" ] && exec limactl shell --workdir / "$n" sudo -i env HISTFILE=/dev/null bash -i
+      exec limactl shell --workdir / "$n" sudo -i ;;
+  esac
+  podman exec -it "$n" bash -c 'cd /root; export PS1="root@'"$n"':\w# "; '"$nohist"'exec bash --norc' \
     || die "Nod necunoscut: $n (kind: cka-control-plane, cka-worker, cka-worker2 · VM: cka-cp, cka-w1)"
 }
 
